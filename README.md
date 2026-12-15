@@ -1,4 +1,4 @@
-> **实验报告与改进说明**：完整实验记录、对比图表与演示视频请见 [EXPERIMENTS.md](./EXPERIMENTS.md)。
+> **Experiment Report and Improvements**: See [EXPERIMENTS.md](./EXPERIMENTS.md) for full experiment logs, comparison figures, and demo videos.
 
 ---
 

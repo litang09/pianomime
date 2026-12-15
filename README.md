@@ -1,3 +1,8 @@
+> **实验报告与改进说明**：完整实验记录、对比图表与演示视频请见 [EXPERIMENTS.md](./EXPERIMENTS.md)。
+
+---
+
+<!-- 以下是原仓库 README 内容 -->
 # PianoMime: Learning a Generalist, Dexterous Piano Player from Internet Demonstrations
 [[Project page]](https://pianomime.github.io/)
 [[Paper]](https://arxiv.org/pdf/2407.18178)

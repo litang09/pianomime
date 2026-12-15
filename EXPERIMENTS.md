@@ -10,10 +10,10 @@ learning.
 
 #### Understanding Basic Concepts and Algorithms
 
-本文的核心是采用了YouTube的人类演奏视频作为学习对象，通过模仿人手的演奏轨迹，在加上强化学习的校正效果，可以让单个曲目的演奏效果达到非常高的水准，不少曲目能够达到0.9的f1。但是到了general policy问题就变得十分麻烦，问题的关键在于，手指的轨迹并不能直接控制机械臂，机械臂需要关节来控制。然而关节的数据并不像手指轨迹那样容易从互联网中获得，而是需要用computationally expensive的RL来获取。因此作者利用第一部分song specific policy训练得到的关节数据来训练general policy。由于这部分计算代价十分昂贵，所以只能获取到小体量的数据集。但同时呢，从手指轨迹到关节轨迹的映射是一个比较简单的问题。所以作者采用了分层训练的方式，来最大限度地利用已有的数据。high level policy利用大量的互联网数据训练从piano notes到fingertip trajectory的映射，low level policy用强化学习得到的数据训练从fingertip trajectory到joint angles的映射。
+The core of this paper uses human performance videos from YouTube as the learning target. By imitating the performance trajectories of human hands, combined with the corrective effect of reinforcement learning, the playing quality of individual pieces can reach a very high level—many pieces achieve an F1 of 0.9. However, things become much trickier when it comes to the general policy. The key issue is that finger trajectories cannot directly control the robotic arm; the arm is controlled through joints. Yet joint data is not as easy to obtain from the internet as finger trajectories—it requires computationally expensive RL to acquire. Therefore, the authors use the joint data obtained from training the song-specific policies in the first part to train the general policy. Since this part is computationally very expensive, only a small-scale dataset can be collected. At the same time, the mapping from finger trajectories to joint trajectories is a relatively simple problem. So the authors adopt a hierarchical training approach to make maximum use of the available data: the high-level policy is trained on a large amount of internet data to learn the mapping from piano notes to fingertip trajectories, while the low-level policy is trained on RL-generated data to learn the mapping from fingertip trajectories to joint angles.
 
 #### Running Baselines
-我挑选了三首曲子，分别是Petrunko_3, Adieu_5, CanWeKissFoerver_1, 分别重新训练，得到它们的f1 training curve和最后的演示视频展示如下
+I selected three pieces—Petrunko_3, Adieu_5, and CanWeKissForever_1—and retrained each of them. Their F1 training curves and final demo videos are shown below.
 <table>
   <tr>
     <td><img src="results/Petrunko_3.png" width="100%" /></td>
@@ -21,9 +21,9 @@ learning.
     <td><img src="results/CanWeKissForever_1.png" width="100%" /></td>
   </tr>
 </table>
-与论文结果一致
+Consistent with the results reported in the paper.
 
-Multi Task部分使用作者给出的ckpt，选择曲目Forester_1，最后的处理的结果与论文里一致
+For the Multi Task part, I used the checkpoint provided by the authors and selected the piece Forester_1; the final result is consistent with the paper.
 ```
 Forester_1
 Precision: 0.8099447513812154
@@ -33,23 +33,25 @@ F1: 0.6999283814200942
 
 #### Algorithm Design
 ##### Single Task
-可以观察到Aideu_5的演奏视频里，22-23s左右机械手的大拇指和小拇指会出现比较明显的抖动。
+In the performance video of Adieu_5, it can be observed that around 22-23s, the thumb and pinky of the robotic hand exhibit fairly noticeable jitter.
 <video src="results/Adieu_5.mp4" controls width="640"></video>
-我认为这可能是因为Residual action是有RL学习而来的，因此如果出现长时间按键的话，会有比较明显的数值浮动，因此导致了手指的抖动现象。基于此，我尝试了在reward函数里添加Residual action的平滑项，看能否以此抑制Residual action的数值浮动，以下是f1 training curve和相应的视频。
+I suspect this is because the residual action is learned by RL, so when a key is held down for a long time, the residual action values fluctuate noticeably, which causes the finger jitter. Based on this, I tried adding a smoothness term for the residual action to the reward function to see whether it could suppress the numerical fluctuation of the residual action. Below are the F1 training curve and the corresponding video.
 <img src="results/Adieu_5_residual_smooth.png" width="100%">
 
 <video src="results/residual_change_punishment_0.1.mp4" controls width="640"></video>
 
-对比原实验结果，可以发现f1的最高值基本没有变化，说明这个平滑并不能提高机械手的演奏能力，这也是符合预期的。重点观察22-23s的手指抖动现象，可以明显发现小拇指的抖动现象得到了一定程度的缓解，取得了不错的效果。但是大拇指还是会明显地抖动。
+Compared with the original experimental results, the peak F1 value is essentially unchanged, indicating that this smoothing does not improve the robotic hand's playing ability, which is as expected. Focusing on the finger jitter around 22-23s, the pinky jitter is visibly alleviated to some degree, which is a decent outcome. However, the thumb still jitters noticeably.
 
-接下来我去查看了YouTube上的Adieu演奏视频，发现22-23s的时间里，人类演奏者的大拇指和小拇指放到了琴键边缘的位置。因为目前的算法会深度模拟人类的手指轨迹，因此我们的prior action多半会导致大拇指放到琴键之外，这样的话强化学习可能也没办法纠正原视频带来的误差。于是我尝试把residual factor从0.03放大到0.075，给RL更多的修正空间，以下是f1 training curve和演奏视频。best f1从0.90左右提升到了0.945，是非常明显地提升，而且视频的演奏效果更好了，证明这次的改进取得了成功。
+Next, I looked at the Adieu performance video on YouTube and found that during 22-23s, the human performer's thumb and pinky are placed at the very edge of the keys. Since the current algorithm deeply imitates the human finger trajectory, our prior action likely places the thumb outside the keyboard, in which case RL may not be able to correct the error introduced by the original video. So I tried increasing the residual factor from 0.03 to 0.075 to give RL more room for correction. Below are the F1 training curve and the performance video. The best F1 improved from around 0.90 to 0.945—a very significant improvement—and the performance in the video is better, proving that this improvement was successful.
 <img src="results/Adieu_5_residual_factor_0.075.png" width="100%">
 
 <video src="results/residual_factor_0.075.mp4" controls width="640"></video>
 
 #### Multi Task
-Multi Task部分原论文主要是在做ablation experiment，包括two stage training和one stage training的对比，以及是否对piano note做表征学习等等。我觉得可以改进的地方有两点：
-1. 分层训练的模式，分为high level和low level训练的话，会导致误差累积问题，high level的映射导致的误差会进一步影响到下一步的low level policy。而且从piano note到fingertip trajectory的映射缺乏强化学习，我觉得不符合人类学习钢琴演奏的规律。
-2. 目前对piano note做表征学习的方式是把每一个时间步的88维binary piano state压缩成16维的连续latent code，同时给予空间信息。但是压缩难免会导致信息损失，而且autoencoder也不一定能够很好地表达空间信息。
-第一点的话作者已经做过了ablation experiment，可以看出只使用one stage training的话效果要比two stage差很多。我觉得这可能是两方面导致的，一是因为关节数据的数量较少，而是直接从piano note到joint angles的映射并不符合人类演奏钢琴的一般规律。所以这一点的改进暂时应该不好做。
-我选择对第二点做出改进。现在对piano notes做表征学习把原来的88维二值数据转换成16维的latent code。这样做可能不是必要的。如果想要在原来的88维数据上加空间信息，完全可以直接对每个按键算SDF值。于是我尝试了一个新的goal encoder，它是无参数，而且确定性可解释的：直接把 88 维二值 goal 帧映射为 88 维 SDF（每个琴键物理位置到最近被按下键的归一化距离），用预计算的 (88,88) 键间距离矩阵 KEY_PAIRWISE_DIST + 键盘对角线 TOTAL_DIS 归一化。但是这样做还会有一个问题，就是用于训练的数据集里面的goal存的是AE latent，没法直接解码。所以我又重写了一个脚本用 encoder=None 重放专家动作重新生成带原始二值 goal 的 dataset_ll_raw.zarr / dataset_hl_raw.zarr。最后重新跑high level policy和low level policy的训练，在测试集的五首曲子上跑出来的f1平均值比原平均值高出0.05，说明直接用88维SDF表征更符合钢琴演奏这个任务的目标表示。
+In the Multi Task part, the original paper mainly conducts ablation experiments, including a comparison between two-stage and one-stage training, and whether to perform representation learning on piano notes, etc. I see two potential improvements:
+1. The hierarchical training paradigm—splitting into high-level and low-level training—leads to error accumulation: errors introduced by the high-level mapping further affect the downstream low-level policy. Moreover, the mapping from piano notes to fingertip trajectories lacks reinforcement learning, which I believe does not match how humans learn to play the piano.
+2. The current approach to piano-note representation learning compresses the 88-dimensional binary piano state at each time step into a 16-dimensional continuous latent code while also aiming to encode spatial information. But compression inevitably causes information loss, and an autoencoder may not express spatial information well.
+
+For the first point, the authors have already run ablation experiments, which show that one-stage training alone performs much worse than two-stage training. I think this is caused by two factors: first, the amount of joint data is small; second, the direct mapping from piano notes to joint angles does not follow the general patterns of human piano playing. So improving this point is probably not feasible for now.
+
+I chose to improve the second point. The current piano-note representation learning converts the original 88-dimensional binary data into a 16-dimensional latent code, which may not be necessary. If we want to add spatial information to the original 88-dimensional data, we can simply compute the SDF value for each key directly. So I tried a new goal encoder that is parameter-free and deterministically interpretable: it directly maps the 88-dimensional binary goal frame to an 88-dimensional SDF (the normalized distance from each key's physical position to the nearest pressed key), normalized using a precomputed (88,88) pairwise key distance matrix KEY_PAIRWISE_DIST and the keyboard diagonal TOTAL_DIS. However, there was still a problem: the goals stored in the training datasets are AE latents, which cannot be decoded directly. So I wrote a new script that replays the expert actions with encoder=None to regenerate dataset_ll_raw.zarr / dataset_hl_raw.zarr containing the original binary goals. Finally, I retrained both the high-level and low-level policies; the average F1 over the five test pieces is 0.05 higher than the original average, showing that the direct 88-dimensional SDF representation is a better fit for the goal representation of the piano-playing task.

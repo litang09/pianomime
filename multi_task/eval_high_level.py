@@ -17,7 +17,7 @@ from diffusers.training_utils import EMAModel
 from diffusers.optimization import get_scheduler
 from tqdm.auto import tqdm
 from dataset import RoboPianistDataset, read_dataset, normalize_data, unnormalize_data, read_dataset_split
-import goal_auto_encoder.network
+import goal_auto_encoder.utils
 import network
 from utils import get_env_hl, get_diffusion_obs, get_flattend_obs, get_goal_only_obs, adjust_ft_fingering
 import os
@@ -29,7 +29,10 @@ if __name__ == '__main__':
     action_horizon = 1
     obs_horizon = 1
 
-    obs_dim = 212
+    # obs layout: [goal SDF 11*88=968, current fingertip 36] (lookahead 10)
+    obs_dim = 1004
+    # goal part of the obs: 11 frames of 88-dim SDF vectors
+    GOAL_DIM = 968
     action_dim = 36
 
     midi_channel = 16
@@ -56,19 +59,20 @@ if __name__ == '__main__':
                                 dataset_path=dataset_path,
                                 normalization=True)
 
-        ae = goal_auto_encoder.network.Autoencoder(
-            latent_dim=16,
-            cond_dim=64,
-        ).to('cuda')
+        # Goal representation: direct SDF vector over all 88 key positions
+        # (replaces the pre-trained AE encoder, deterministic and parameter-free)
+        encoder = goal_auto_encoder.utils.SDFGoalEncoder().to(device)
 
-        ckpt_path = "checkpoint_ae.ckpt"
-        state_dict = torch.load(ckpt_path, map_location='cuda')
-        ae.load_state_dict(state_dict)
-        encoder = ae.encoder
+        # Normalize the goal SDF dims with a fixed [0, 1] range: the zarr stats
+        # are computed over raw binary goals, and never-pressed key dims would
+        # be constant and blow up the affine transform
+        stats['obs']['min'][:GOAL_DIM] = 0.0
+        stats['obs']['max'][:GOAL_DIM] = 1.0
 
         def create_midi_encoder(device='cuda'):
+            # per frame: 88-dim goal SDF, 11 frames over the lookahead horizon
             midi_encoder = VariationalConvMlpEncoder(
-                in_channels=16,
+                in_channels=88,
                 mid_channels=32,
                 out_channels=64,
                 latent_dim=32,

@@ -6,6 +6,7 @@ import torch.utils
 import torch.distributions
 import numpy as np
 import zarr
+from utils import get_keys_sdf_dense
 
 device = torch.device('cuda')
 
@@ -61,8 +62,11 @@ class MidiDataset(torch.utils.data.Dataset):
     def __getitem__(self, idx):
         # get a segment of the dataset
         obs = self.train_data['obs'][idx]
+        # Precomputed dense SDF target: normalized distance from every key
+        # position to the nearest pressed key
+        sdf = get_keys_sdf_dense(obs)
         obs = np.expand_dims(obs, axis=-1)
-        return obs
+        return obs, sdf
 
 class FingertipDataset(torch.utils.data.Dataset):
     def __init__(self, dataset_path):

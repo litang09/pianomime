@@ -472,40 +472,29 @@ class SinusoidalPosEmb(nn.Module):
         return emb
 
 class Autoencoder(nn.Module):
-    def __init__(self, latent_dim, cond_dim=64, device="cuda"):
+    # AE with dense SDF supervision: the decoder predicts the SDF value at all
+    # 88 key positions at once (no query conditioning), so every step supervises
+    # the full distance field
+    def __init__(self, latent_dim=16, device="cuda"):
         super(Autoencoder, self).__init__()
         self.latent_dim = latent_dim
-        self.cond_dim = cond_dim
         self.encoder = Encoder(latent_dim=latent_dim, device=device)
-        # self.decoder = Decoder(latent_dim=latent_dim, final_dim=self.encoder.final_dim)
-        self.conditional_decoder = ConditionalDecoder(latent_dim=latent_dim, final_dim=self.encoder.final_dim, cond_dim=cond_dim)
-        self.cond_encoder = SinusoidalPosEmb(cond_dim)
+        self.sdf_decoder = nn.Sequential(
+            nn.Linear(latent_dim, 256),
+            nn.Mish(),
+            nn.Linear(256, 88),
+            nn.Sigmoid(),
+        )
         self.device = device
 
-    def forward(self, x, q=None):
+    def forward(self, x):
         x = x.to(self.device)
         z = self.encoder(x)
-        if self.cond_dim > 0:
-            cond = self.cond_encoder(q)
-            sdf = self.conditional_decoder(z, cond)
-            # out = self.decoder(z)
-            return 0, sdf
-        else:
-            out = self.decoder(z)
-            return out
-    
-    def forward_without_sampling(self, x, q=None):
-        # Same as forward
-        x = x.to(self.device)
-        z = self.encoder.forward_without_sampling(x)
-        if self.cond_dim > 0:
-            cond = self.cond_encoder(q)
-            sdf = self.conditional_decoder(z, cond)
-            # out = self.decoder(z)
-            return 0, sdf
-        else:
-            out = self.decoder(z)
-            return out
+        sdf = self.sdf_decoder(z)
+        return z, sdf
+
+    def forward_without_sampling(self, x):
+        return self.forward(x)
     
 
 

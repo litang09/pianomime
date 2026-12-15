@@ -17,17 +17,24 @@ from diffusers.training_utils import EMAModel
 from diffusers.optimization import get_scheduler
 from tqdm.auto import tqdm
 from dataset import RoboPianistDataset, read_dataset
+import goal_auto_encoder.utils
 import sys
 import time
 import wandb
 import sys
+import os
 
 if __name__ == '__main__':
     pred_horizon = 1
     action_horizon = 1
     obs_horizon = 1
 
-    obs_dim = 212
+    # obs layout in the zarr (raw goals): [goal 11*88=968, current fingertip 36]
+    obs_dim = 1004
+    # goal part of the obs: 11 frames of 88-dim binary goals (lookahead 10),
+    # converted to SDF vectors on the fly during training
+    NUM_GOAL_FRAMES = 11
+    GOAL_DIM = NUM_GOAL_FRAMES * 88
     action_dim = 36
     num_songs = 50
     dataset_path = sys.argv[1]
@@ -40,10 +47,13 @@ if __name__ == '__main__':
                               dataset_path=dataset_path,
                               normalization=True)
   
+    # Deterministic goal encoder: raw binary goal frames -> SDF vectors
+    sdf_encoder = goal_auto_encoder.utils.SDFGoalEncoder().to(device)
+
     def create_midi_encoder(device='cuda'):
-        # TCN for midi encoding
+        # TCN for midi encoding, per frame: 88-dim goal SDF, 11 frames
         midi_encoder = VariationalConvMlpEncoder(
-            in_channels=16,
+            in_channels=88,
             mid_channels=32,
             out_channels=64,
             latent_dim=32,
@@ -96,13 +106,16 @@ if __name__ == '__main__':
         prediction_type='epsilon'
     )
     # wandb.login()
-    run_name = f"DF-HL-{dataset_path.split('.')[0]}"
+    run_name = f"DF-HL-{os.path.basename(dataset_path).split('.')[0]}"
     # wandb.init(
     #     project="robopianist",
     #     name=run_name,
     #     config={},
     #     sync_tensorboard=True,
     # )
+
+    ckpt_dir = 'diffusion/ckpts'
+    os.makedirs(ckpt_dir, exist_ok=True)
 
     with tqdm(range(num_epochs), desc='Epoch') as tglobal:
         # epoch loop
@@ -115,12 +128,21 @@ if __name__ == '__main__':
                     # device transfer
                     nobs = nbatch['obs'].to(device)
                     naction = nbatch['action'].to(device)
-                    
+
                     naction = naction.reshape(naction.shape[0], 4, -1)
 
                     # Exclude fingering, the last 10 elements is fingering, the first 36 is fingertip position
                     naction = naction[:, :, :36]
                     B = nobs.shape[0]
+
+                    # Convert the raw binary goal frames to SDF frames on the fly.
+                    # The dataset normalization maps {0,1} goals to {-1,1}, so
+                    # threshold at 0 to recover the pressed keys; the final *2-1
+                    # restores the [-1,1] range that eval-time normalization
+                    # (fixed [0,1] stats on the SDF dims) produces
+                    goal = nobs[:, :obs_horizon, :GOAL_DIM].reshape(B * obs_horizon, NUM_GOAL_FRAMES, 88)
+                    goal_sdf = sdf_encoder(goal).reshape(B, obs_horizon, GOAL_DIM) * 2 - 1
+                    nobs = torch.cat([goal_sdf, nobs[:, :, GOAL_DIM:]], dim=-1)
 
                     # observation as FiLM conditioning
                     # (B, obs_horizon, obs_dim)
@@ -180,7 +202,10 @@ if __name__ == '__main__':
                 ema_model_state_dict = ema_noise_pred_net.state_dict()
 
                 # Specify the path to save the EMA model's weights
-                ema_model_weights_path = 'diffusion/ckpts/checkpoint_{}_without_fingering.ckpt'.format(run_name)
+                ema_model_weights_path = os.path.join(
+                    ckpt_dir,
+                    f'checkpoint_{run_name}_without_fingering.ckpt'
+                )
 
                 # Save the EMA model's weights to the specified path
                 torch.save(ema_model_state_dict, ema_model_weights_path)
@@ -195,8 +220,10 @@ if __name__ == '__main__':
     ema_model_state_dict = ema_noise_pred_net.state_dict()
 
     # Specify the path to save the EMA model's weights
-    ema_model_weights_path = 'diffusion/ckpts/checkpoint_{}_without_fingering.ckpt'.format(run_name)
-
+    ema_model_weights_path = os.path.join(
+        ckpt_dir,
+        f'checkpoint_{run_name}_without_fingering.ckpt'
+    )
     # Save the EMA model's weights to the specified path
     torch.save(ema_model_state_dict, ema_model_weights_path)
 

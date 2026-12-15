@@ -28,7 +28,7 @@ from diffusers.optimization import get_scheduler
 from network import ConditionalUnet1D, VariationalConvMlpEncoder, ConvEncoder
 from dataset import normalize_data, read_dataset, unnormalize_data
 from utils import get_diffusion_obs, Args, get_env_ll, get_flattend_obs
-import goal_auto_encoder.network
+import goal_auto_encoder.utils
 
 def play_video(filename: str):
     mp4 = open(filename, "rb").read()
@@ -48,7 +48,12 @@ def main() -> None:
     action_horizon = 4
     obs_horizon = 1
 
-    obs_dim = 404
+    # obs layout: 4 frames of [goal SDF 88, demo 36] (interleaved per frame),
+    # then q_hand 54, v_hand 54, q_piano 88 -> total 692
+    obs_dim = 692
+    # dims of the goal SDF values inside the frame-structured part [0:496]
+    FRAME_DIM = 124
+    sdf_dims = np.arange(4 * FRAME_DIM).reshape(4, FRAME_DIM)[:, :88].ravel()
     action_dim = 46
     task_name = sys.argv[1]
     n_songs = 1
@@ -71,21 +76,21 @@ def main() -> None:
 
     device = torch.device('cuda')
 
-    # SDF
-    ae = goal_auto_encoder.network.Autoencoder(
-        latent_dim=16,
-        cond_dim=64,
-        ).to('cuda')
+    # Goal representation: direct SDF vector over all 88 key positions
+    # (replaces the pre-trained AE encoder, deterministic and parameter-free)
+    encoder = goal_auto_encoder.utils.SDFGoalEncoder().to(device)
 
-    ckpt_path = "checkpoint_ae.ckpt"
-    state_dict = torch.load(ckpt_path, map_location='cuda')
-    ae.load_state_dict(state_dict)
-    encoder = ae.encoder
+    # Normalize the goal SDF dims with a fixed [0, 1] range: the zarr stats are
+    # computed over raw binary goals, and never-pressed key dims would be
+    # constant and blow up the affine transform
+    stats['obs']['min'][sdf_dims] = 0.0
+    stats['obs']['max'][sdf_dims] = 1.0
 
     # # create diffusion network object
     def create_midi_encoder(device='cuda'):
+        # per frame: goal SDF (88) + demo (36)
         midi_encoder = ConvEncoder(
-                        in_channels=52,
+                        in_channels=124,
                         mid_channels=64,
                         out_channels=128,
                         horizon=4,
@@ -96,7 +101,7 @@ def main() -> None:
     noise_pred_net = ConditionalUnet1D(
         input_dim=action_dim,
         global_cond_dim=obs_dim*obs_horizon,
-        midi_dim=208,
+        midi_dim=496,
         midi_cond_dim=0,
         midi_encoder=create_midi_encoder,
         freeze_encoder=False,

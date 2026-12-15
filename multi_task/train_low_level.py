@@ -17,6 +17,7 @@ from diffusers.training_utils import EMAModel
 from diffusers.optimization import get_scheduler
 from tqdm.auto import tqdm
 from dataset import RoboPianistDataset, read_dataset
+import goal_auto_encoder.utils
 import sys
 from torchviz import make_dot
 import time
@@ -28,7 +29,12 @@ if __name__ == '__main__':
     action_horizon = 4
     obs_horizon = 1
 
-    obs_dim = 404
+    # obs layout in the zarr (raw goals): 4 frames of [goal 88, demo 36]
+    # (goal and demo interleaved per frame), then q_hand 54, v_hand 54, q_piano 88
+    obs_dim = 692
+    NUM_GOAL_FRAMES = 4
+    FRAME_DIM = 124  # goal 88 + demo 36 per frame
+    GOAL_BLOCK = NUM_GOAL_FRAMES * FRAME_DIM  # 496, frame-structured part of the obs
     action_dim = 46
     # seed = sys.argv[1]
     num_songs = 1
@@ -44,10 +50,13 @@ if __name__ == '__main__':
                               dataset_path=dataset_path,
                               normalization=True)
   
+    # Deterministic goal encoder: raw binary goal frames -> SDF vectors
+    sdf_encoder = goal_auto_encoder.utils.SDFGoalEncoder().to(device)
+
     def create_midi_encoder(device='cuda'):
-        # TCN for midi encoding
+        # TCN for midi encoding, per frame: goal SDF (88) + demo (36)
         midi_encoder = ConvEncoder(
-                        in_channels=52,
+                        in_channels=124,
                         mid_channels=64,
                         out_channels=128,
                         horizon=4,
@@ -55,12 +64,12 @@ if __name__ == '__main__':
                         noise_ft=0,
                     ).to(device)
         return midi_encoder
-    
+
     # Conditional UNet for noise prediction
     noise_pred_net = ConditionalUnet1D(
         input_dim=action_dim,
         global_cond_dim=obs_dim*obs_horizon,
-        midi_dim=208,
+        midi_dim=496,
         midi_cond_dim=0,
         midi_encoder=create_midi_encoder,
         freeze_encoder=False,
@@ -121,6 +130,17 @@ if __name__ == '__main__':
                     naction = nbatch['action'].to(device)
                     # print(naction.shape)
                     B = nobs.shape[0]
+
+                    # Convert the raw binary goal frames to SDF frames on the fly.
+                    # Each frame is [goal 88, demo 36]; only the goal part changes.
+                    # The dataset normalization maps {0,1} goals to {-1,1}, so
+                    # threshold at 0 to recover the pressed keys; the final *2-1
+                    # restores the [-1,1] range that eval-time normalization
+                    # (fixed [0,1] stats on the SDF dims) produces
+                    frames = nobs[:, :obs_horizon, :GOAL_BLOCK].reshape(B * obs_horizon, NUM_GOAL_FRAMES, FRAME_DIM)
+                    goal_sdf = sdf_encoder(frames[:, :, :88]) * 2 - 1
+                    frames = torch.cat([goal_sdf, frames[:, :, 88:]], dim=-1)
+                    nobs = torch.cat([frames.reshape(B, obs_horizon, GOAL_BLOCK), nobs[:, :, GOAL_BLOCK:]], dim=-1)
 
                     # observation as FiLM conditioning
                     # (B, obs_horizon, obs_dim)

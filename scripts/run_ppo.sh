@@ -22,8 +22,8 @@ WANDB_DIR=/tmp/robopianist/ MUJOCO_GL=egl XLA_PYTHON_CLIENT_PREALLOCATE=false CU
     --initial-lr 3e-4 \
     --lr-decay-rate 0.999 \
     --n-steps 512 \
-    --mimic-task "Adieu_5" \
-    --environment-name "Adieu_5" \
+    --mimic-task "CanWeKissForever_1" \
+    --environment-name "CanWeKissForever_1" \
     --use-note-trajectory \
     --total-iters 1000 \
     --residual-factor 0.03 \

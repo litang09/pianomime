@@ -16,9 +16,9 @@ learning.
 我挑选了三首曲子，分别是Petrunko_3, Adieu_5, CanWeKissFoerver_1, 分别重新训练，得到它们的f1 training curve和最后的演示视频展示如下
 <table>
   <tr>
-    <td><img src="Petrunko_3.png" width="100%" /></td>
-    <td><img src="Adieu_5.png" width="100%" /></td>
-    <td><img src="CanWeKissForever_1.png" width="100%" /></td>
+    <td><img src="results/Petrunko_3.png" width="100%" /></td>
+    <td><img src="results/Adieu_5.png" width="100%" /></td>
+    <td><img src="results/CanWeKissForever_1.png" width="100%" /></td>
   </tr>
 </table>
 与论文结果一致
@@ -34,18 +34,18 @@ F1: 0.6999283814200942
 #### Algorithm Design
 ##### Single Task
 可以观察到Aideu_5的演奏视频里，22-23s左右机械手的大拇指和小拇指会出现比较明显的抖动。
-<video src="Adieu_5.mp4" controls width="640"></video>
+<video src="results/Adieu_5.mp4" controls width="640"></video>
 我认为这可能是因为Residual action是有RL学习而来的，因此如果出现长时间按键的话，会有比较明显的数值浮动，因此导致了手指的抖动现象。基于此，我尝试了在reward函数里添加Residual action的平滑项，看能否以此抑制Residual action的数值浮动，以下是f1 training curve和相应的视频。
-<img src="Adieu_5_residual_smooth.png" width="100%">
+<img src="results/Adieu_5_residual_smooth.png" width="100%">
 
-<video src="residual_change_punishment_0.1.mp4" controls width="640"></video>
+<video src="results/residual_change_punishment_0.1.mp4" controls width="640"></video>
 
 对比原实验结果，可以发现f1的最高值基本没有变化，说明这个平滑并不能提高机械手的演奏能力，这也是符合预期的。重点观察22-23s的手指抖动现象，可以明显发现小拇指的抖动现象得到了一定程度的缓解，取得了不错的效果。但是大拇指还是会明显地抖动。
 
 接下来我去查看了YouTube上的Adieu演奏视频，发现22-23s的时间里，人类演奏者的大拇指和小拇指放到了琴键边缘的位置。因为目前的算法会深度模拟人类的手指轨迹，因此我们的prior action多半会导致大拇指放到琴键之外，这样的话强化学习可能也没办法纠正原视频带来的误差。于是我尝试把residual factor从0.03放大到0.075，给RL更多的修正空间，以下是f1 training curve和演奏视频。best f1从0.90左右提升到了0.945，是非常明显地提升，而且视频的演奏效果更好了，证明这次的改进取得了成功。
-<img src="Adieu_5_residual_factor_0.075.png" width="100%">
+<img src="results/Adieu_5_residual_factor_0.075.png" width="100%">
 
-<video src="residual_factor_0.075.mp4" controls width="640"></video>
+<video src="results/residual_factor_0.075.mp4" controls width="640"></video>
 
 #### Multi Task
 Multi Task部分原论文主要是在做ablation experiment，包括two stage training和one stage training的对比，以及是否对piano note做表征学习等等。我觉得可以改进的地方有两点：

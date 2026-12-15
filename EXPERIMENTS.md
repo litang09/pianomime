@@ -34,18 +34,20 @@ F1: 0.6999283814200942
 #### Algorithm Design
 ##### Single Task
 In the performance video of Adieu_5, it can be observed that around 22-23s, the thumb and pinky of the robotic hand exhibit fairly noticeable jitter.
-<video src="results/Adieu_5.mp4" controls width="640"></video>
+
+https://github.com/user-attachments/assets/d2a0c38e-e1d0-4f08-9581-660685cb417d
+
 I suspect this is because the residual action is learned by RL, so when a key is held down for a long time, the residual action values fluctuate noticeably, which causes the finger jitter. Based on this, I tried adding a smoothness term for the residual action to the reward function to see whether it could suppress the numerical fluctuation of the residual action. Below are the F1 training curve and the corresponding video.
 <img src="results/Adieu_5_residual_smooth.png" width="100%">
 
-<video src="results/residual_change_punishment_0.1.mp4" controls width="640"></video>
+https://github.com/user-attachments/assets/43dd1635-8e75-4599-bdb9-14ae457aabda
 
 Compared with the original experimental results, the peak F1 value is essentially unchanged, indicating that this smoothing does not improve the robotic hand's playing ability, which is as expected. Focusing on the finger jitter around 22-23s, the pinky jitter is visibly alleviated to some degree, which is a decent outcome. However, the thumb still jitters noticeably.
 
 Next, I looked at the Adieu performance video on YouTube and found that during 22-23s, the human performer's thumb and pinky are placed at the very edge of the keys. Since the current algorithm deeply imitates the human finger trajectory, our prior action likely places the thumb outside the keyboard, in which case RL may not be able to correct the error introduced by the original video. So I tried increasing the residual factor from 0.03 to 0.075 to give RL more room for correction. Below are the F1 training curve and the performance video. The best F1 improved from around 0.90 to 0.945—a very significant improvement—and the performance in the video is better, proving that this improvement was successful.
 <img src="results/Adieu_5_residual_factor_0.075.png" width="100%">
 
-<video src="results/residual_factor_0.075.mp4" controls width="640"></video>
+https://github.com/user-attachments/assets/53ff5654-8218-4a72-b614-43f95ef15f84
 
 #### Multi Task
 In the Multi Task part, the original paper mainly conducts ablation experiments, including a comparison between two-stage and one-stage training, and whether to perform representation learning on piano notes, etc. I see two potential improvements:
